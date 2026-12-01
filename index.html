@@ -174,7 +174,7 @@ tr.ref.fait-sansdate{box-shadow:inset 4px 0 0 var(--crit)}
   <b>Date d'entrée obligatoire</b> dès qu'il y a des colis (plusieurs dates possibles : touchez-les toutes).
   Bouton <b>🔥</b> : produit <b>à pousser</b> par le commerce (récap par mail chaque matin, jusqu'à ce qu'on le décoche).
   La saisie est <b>sauvegardée sur la tablette</b> au fur et à mesure.
-  Généré depuis <b>TABLEAU_DES_VENTES_MAJ_3.xlsm</b> le 24/11/2026.</div>
+  Généré depuis <b>TABLEAU_DES_VENTES_MAJ_3.xlsm</b> le 01/12/2026.</div>
 
 <div class="jump no-print" id="jump"></div>
 <div class="entete-impr" id="entete-impr"></div>
@@ -248,7 +248,8 @@ const CLE = 'univert-releve-stock-v2';
 let S = {date:'', p:{}, x:[], layout:{}, cons:{}};
 try { const s = JSON.parse(localStorage.getItem(CLE) || 'null'); if (s) S = Object.assign(S, s); } catch (e) {}
 S.nouvelles = S.nouvelles || [];
-S.pousser = S.pousser || {};   // clé produit|détail -> {produit, detail, ch, depuis, raison}
+S.pousser = S.pousser || {};
+S.x = (S.x || []).filter(Boolean);   // clé produit|détail -> {produit, detail, ch, depuis, raison}
 /* une nouvelle référence = {E, D, F, G, H, I, J, K, M, detail, ch} ; ajoutée après les références de base */
 const cleBase = new Set(REFS.map(r => cleRef(r[0], r[1])));
 function integrerNouvelles() {
@@ -263,7 +264,7 @@ const dansListe = i => !LISTE || creeApresListe(i) || LISTE.has(cleRef(REFS[i][0
 const N8N = 'https://n8n.srv1745823.hstgr.cloud/webhook';
 let enAttente = false, tSave = null, modifsCh = [], tCh = null;
 const saveLocal = () => { try { localStorage.setItem(CLE, JSON.stringify(S)); } catch (e) {} };
-const save = () => { S.maj = new Date().toISOString(); saveLocal(); enAttente = true; etatCloud('att', '⏳ sauvegarde…'); clearTimeout(tSave); tSave = setTimeout(sync, 4000); };
+const save = () => { S.maj = new Date().toISOString(); horodater(); saveLocal(); enAttente = true; etatCloud('att', '⏳ sauvegarde…'); clearTimeout(tSave); tSave = setTimeout(sync, 4000); };
 function etatCloud(cls, txt) { const c = document.getElementById('cloud'); if (c) { c.className = 'pill ' + cls; c.textContent = txt; } }
 function message(html, erreur) { const m = document.getElementById('msg'); m.innerHTML = html; m.classList.remove('cache'); m.style.borderColor = erreur ? 'var(--crit)' : ''; }
 async function appel(chemin, opts) {
@@ -271,16 +272,118 @@ async function appel(chemin, opts) {
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
-async function sync() {
-  if (!enAttente) return;
+/* ---------- plusieurs appareils sur le même relevé : fusion ligne par ligne ----------
+   Chaque ligne saisie est horodatée (S.lignes, clé = produit|détail). Avant chaque sauvegarde, la page relit
+   le relevé du serveur et fusionne : pour une même ligne, la saisie la plus récente gagne ; les lignes saisies
+   ailleurs sont ajoutées. Plus aucun appareil ne peut effacer le travail d'un autre. */
+const POSTE = (() => { try { let p = localStorage.getItem('univert-poste'); if (!p) { p = Math.random().toString(36).slice(2, 8); localStorage.setItem('univert-poste', p); } return p; } catch (e) { return 'inconnu'; } })();
+const vide = e => !e || ((e.q ?? '') === '' && !String(e.d || '').trim() && !String(e.c || '').trim());
+const memeVal = (a, b) => !!a.suppr === !!b.suppr && (a.q ?? '') === (b.q ?? '') && (a.d || '') === (b.d || '') && (a.c || '') === (b.c || '') && (a.ch || '') === (b.ch || '');
+function lignesDepuis(p, x, ref) {
+  const m = {}, nx = {};
+  Object.keys(p || {}).forEach(i => { const e = p[i], r = ref(+i); if (r && !vide(e)) m['p|' + cleRef(r[0], r[1])] = { q: e.q ?? '', d: e.d || '', c: e.c || '' }; });
+  (x || []).forEach(e => { const r = e && ref(e.i); if (!r) return; const b = 'x|' + cleRef(r[0], r[1]) + '|' + e.ch, n = nx[b] = (nx[b] || 0) + 1; m[b + '|' + n] = { q: e.q ?? '', d: e.d || '', c: e.c || '', ch: e.ch }; });
+  return m;
+}
+const lignesActuelles = () => lignesDepuis(S.p, S.x, i => REFS[i]);
+function horodater() {
+  const now = new Date().toISOString(), cur = lignesActuelles(), L = S.lignes;
+  Object.keys(cur).forEach(k => { const o = L[k]; if (!o || !memeVal(o, cur[k])) L[k] = Object.assign({}, cur[k], { t: now }); });
+  Object.keys(L).forEach(k => { if (!cur[k] && !L[k].suppr) L[k] = { suppr: 1, t: now }; });
+}
+function lignesDe(et) {   // relevé d'un autre appareil (ancien format : reconstruit depuis p/x, sans horodatage)
+  if (et.v >= 2 && et.lignes) return et.lignes;
+  const nv = (et.nouvelles || []).filter(n => !cleBase.has(cleRef(n.E, n.detail)));
+  const m = lignesDepuis(et.p, et.x, i => i < NB_BASE ? REFS[i] : (nv[i - NB_BASE] ? [nv[i - NB_BASE].E, nv[i - NB_BASE].detail] : null));
+  Object.values(m).forEach(v => { v.t = ''; });
+  return m;
+}
+function reconstruire() {   // S.lignes -> S.p / S.x, en gardant les mêmes objets (une saisie en cours n'est pas perdue)
+  const idx = {}; REFS.forEach((r, i) => { idx[cleRef(r[0], r[1])] = i; });
+  const vus = new Set(), ancX = {}, nx = {}, x = S.x.slice(), gardes = new Set();   // les lignes « 2e chambre » gardent leur position
+  S.x.forEach((e, j) => { if (!e || !REFS[e.i]) return; const b = 'x|' + cleRef(REFS[e.i][0], REFS[e.i][1]) + '|' + e.ch, n = nx[b] = (nx[b] || 0) + 1; ancX[b + '|' + n] = j; });
+  Object.keys(S.lignes).forEach(k => {
+    const v = S.lignes[k]; if (v.suppr) return;
+    if (k[0] === 'p') {
+      const i = idx[k.slice(2)]; if (i === undefined) return;
+      vus.add(i); Object.assign(prim(i), { q: v.q ?? '', d: v.d || '', c: v.c || '' });
+    } else {
+      const s = k.slice(2).split('|'); s.pop(); s.pop(); const i = idx[s.join('|')]; if (i === undefined) return;
+      const val = { i, ch: v.ch, q: v.q ?? '', d: v.d || '', c: v.c || '' };
+      if (ancX[k] !== undefined) { Object.assign(x[ancX[k]], val); gardes.add(ancX[k]); } else x.push(val);
+    }
+  });
+  Object.keys(S.p).forEach(i => { if (!vus.has(+i)) Object.assign(S.p[i], { q: '', d: '', c: '' }); });
+  Object.values(ancX).forEach(j => { if (!gardes.has(j)) x[j] = null; });
+  S.x = x;
+}
+const libLigne = k => { const s = k.slice(2).split('|'); return s[0] + ' — ' + (s[1] || '').split(' - ')[0]; };
+function fusionner(et) {   // -> { recues, conflits, aEnvoyer }
+  horodater();
+  (et.nouvelles || []).forEach(n => { if (!S.nouvelles.some(m => cleRef(m.E, m.detail) === cleRef(n.E, n.detail))) S.nouvelles.push(n); });
+  integrerNouvelles();
+  const R = lignesDe(et), L = S.lignes, depuis = S.tSync || '';
+  const reset = [S.reset || '', et.reset || ''].sort().pop();
+  let recues = 0, aEnvoyer = 0; const conflits = [];
+  new Set([...Object.keys(L), ...Object.keys(R)]).forEach(k => {
+    const l = L[k], r = R[k], tl = l ? l.t || '' : null, tr = r ? r.t || '' : null;
+    let g = l;
+    if (r && (!l || tr > tl || (tr === tl && l.suppr && !r.suppr))) g = r;
+    if (g && !g.suppr && (g.t || '') < reset) g = { suppr: 1, t: reset };
+    if (l && r && !memeVal(l, r) && tl > depuis && tr > depuis && !(l.suppr && r.suppr)) conflits.push(k);
+    if (g === r && (l ? !memeVal(l, r) : !r.suppr)) recues++;
+    if (g && (!r || !memeVal(g, r))) aEnvoyer++;
+    if (g) L[k] = g;
+  });
+  S.reset = reset;
+  if (et.cloture && !S.cloture) S.cloture = et.cloture;
+  if ((!S.cons || !Object.keys(S.cons).length) && et.cons) S.cons = et.cons;
+  reconstruire();
+  return { recues, conflits, aEnvoyer };
+}
+let renduDiffere = false;
+const saisieEnCours = () => { const a = document.activeElement; return (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest('#chambres')) || document.querySelector('.modal.on, #mdates.on, #modal.on'); };
+function rafraichir() { if (saisieEnCours()) { renduDiffere = true; return; } renduDiffere = false; render(); }
+document.addEventListener('focusout', () => setTimeout(() => { if (renduDiffere && !saisieEnCours()) { renduDiffere = false; render(); } }, 400));
+let autreAppareil = '';
+function signaler(b, et) {
+  autreAppareil = et && et.poste && et.poste !== POSTE && Date.now() - new Date(et.maj || 0) < 15 * 60e3 ? ' · 👥 fusion avec un 2e appareil' : '';
+  if (!b) return;
+  if (b.conflits.length) {
+    message(`⚠ <b>${b.conflits.length} ligne(s) modifiée(s) en même temps sur un autre appareil</b> : la saisie la plus récente a été gardée. À vérifier :<br>` +
+      b.conflits.slice(0, 12).map(k => '• ' + esc(libLigne(k))).join('<br>') + (b.conflits.length > 12 ? '<br>…' : ''), true);
+  } else if (b.recues) toast(`🔄 <b>${b.recues}</b> ligne(s) saisie(s) sur un autre appareil ajoutée(s) à votre relevé`);
+  if (b.recues) rafraichir();
+}
+/* relevés figés : gardés tels quels sur SharePoint, jamais renvoyés (le 30/11/2026 : clôturé avec des lignes manquantes, traité à part) */
+const FIGEES = ['30/11/2026'];
+const fige = () => FIGEES.includes(S.date);
+let syncEnCours = null;
+async function sync(force) {   // fusion avec le serveur puis envoi ; renvoie true si le serveur est à jour
+  if (syncEnCours) { await syncEnCours.catch(() => {}); }
+  if (!enAttente && !force) return true;
   enAttente = false;
+  if (fige()) { etatCloud('ok', '🔒 relevé du ' + S.date + ' figé — rien n\'est envoyé'); return false; }
+  const date = S.date, debut = new Date().toISOString();
+  syncEnCours = (async () => {
+    const r = await appel('/pilot-stock-charger?date=' + encodeURIComponent(date));
+    if (date !== S.date) return;
+    const dist = r.sauvegarde && r.sauvegarde.etat;
+    let b = null;
+    if (dist && dist.date === S.date) b = fusionner(dist); else horodater();
+    S.v = 2; S.poste = POSTE;
+    await appel('/pilot-stock-sauver', { method: 'POST', body: JSON.stringify({ date: S.date, appareil: S.appareil, poste: POSTE, etat: S }) });
+    S.tSync = debut; saveLocal(); signaler(b, dist);
+  })();
   try {
-    await appel('/pilot-stock-sauver', { method: 'POST', body: JSON.stringify({ date: S.date, appareil: S.appareil, etat: S }) });
-    if (!enAttente) etatCloud('ok', '☁ sauvegardé ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }));
+    await syncEnCours;
+    if (!enAttente) etatCloud('ok', '☁ sauvegardé ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + autreAppareil);
+    return true;
   } catch (e) {
     enAttente = true; etatCloud('err', '⚠ hors ligne — saisie gardée sur la tablette');
     clearTimeout(tSave); tSave = setTimeout(sync, 20000);
-  }
+    return false;
+  } finally { syncEnCours = null; }
 }
 let tToast;
 function toast(txt) { const t = document.getElementById('toast'); t.innerHTML = txt; t.classList.add('on'); clearTimeout(tToast); tToast = setTimeout(() => t.classList.remove('on'), 3500); }
@@ -497,7 +600,7 @@ $('#d-jour').value = S.date;
 $('#d-jour').addEventListener('change', async ev => {
   // changer de date = ouvrir la tournée de cette date (sans écraser celle enregistrée sur SharePoint)
   if (enAttente) { clearTimeout(tSave); await sync(); }
-  S.date = ev.target.value.trim(); S.p = {}; S.x = []; S.cloture = null; S.maj = ''; saveLocal(); render(); chargerServeur();
+  S.date = ev.target.value.trim(); S.p = {}; S.x = []; S.lignes = {}; S.reset = ''; S.tSync = ''; S.cloture = null; S.maj = ''; saveLocal(); render(); chargerServeur();
 });
 if (!S.appareil) S.appareil = 'tablette';
 $('#appareil').value = S.appareil;
@@ -552,11 +655,15 @@ $('#print').onclick = () => {
   print();
 };
 let razArme = null;
-$('#raz').onclick = ev => {
+$('#raz').onclick = async ev => {
   const b = ev.currentTarget;
   if (!razArme) { b.textContent = 'Confirmer : effacer les quantités ?'; razArme = setTimeout(() => { razArme = null; b.textContent = 'Nouvelle tournée'; }, 4000); return; }
   clearTimeout(razArme); razArme = null; b.textContent = 'Nouvelle tournée';
-  S.p = {}; S.x = []; S.cloture = null; S.date = auj(); $('#d-jour').value = S.date; saveLocal(); render(); chargerServeur();   // chambres et consignes conservées
+  const memeJour = S.date === auj();
+  if (enAttente) { clearTimeout(tSave); await sync(); }
+  S.p = {}; S.x = []; S.cloture = null; S.date = auj(); $('#d-jour').value = S.date;   // chambres et consignes conservées
+  if (memeJour) { S.reset = new Date().toISOString(); save(); render(); return; }   // remise à zéro voulue du relevé du jour : transmise aux autres appareils
+  S.lignes = {}; S.reset = ''; S.tSync = ''; S.maj = ''; saveLocal(); render(); chargerServeur();
 };
 /* ---------- clôture : historique + archive du jour dans SharePoint ---------- */
 /* ---------- choix des dates d'entrée : une quantité par date ---------- */
@@ -622,6 +729,13 @@ $('#md-ok').onclick = () => {
 };
 
 $('#cloturer').onclick = async ev => {
+  const b0 = ev.currentTarget;
+  if (fige()) return message('🔒 Le relevé du ' + esc(S.date) + ' est figé : il ne peut pas être reclôturé depuis la tablette.', true);
+  if (b0.dataset.arme !== '1') {   // on récupère d'abord les saisies des autres appareils
+    b0.disabled = true; b0.textContent = '⏳ Vérification…';
+    const ok = await sync(true); b0.disabled = false; b0.textContent = '✅ Clôturer la tournée'; render();
+    if (!ok) return message('⚠ Pas de réseau : impossible de vérifier les saisies des autres appareils. Réessayez avec du réseau.', true);
+  }
   {
     const manque = [];
     REFS.forEach((r, i) => { if (dateManquante(prim(i))) manque.push(r[0] + ' — ' + r[1]); });
@@ -634,7 +748,7 @@ $('#cloturer').onclick = async ev => {
       return;
     }
   }
-  const b = ev.currentTarget;
+  const b = b0;
   const lignes = [];
   const ajoute = (i, ch, e) => lignes.push({ produit: REFS[i][0], detail: REFS[i][1], chambre: LIB[ch] ?? ch, quantite: e.q, date_entree: e.d, commentaire: e.c,
     nouvelle: vraieNv(REFS[i][5]) ? champsRef(REFS[i][5]) : null });
@@ -648,7 +762,10 @@ $('#cloturer').onclick = async ev => {
   }
   b.dataset.arme = ''; b.disabled = true; b.textContent = '⏳ Clôture en cours…';
   try {
-    await sync();
+    if (!(await sync(true))) throw new Error('pas de réseau');
+    lignes.length = 0;
+    REFS.forEach((r, i) => { if (compte(prim(i))) ajoute(i, chDe(i), prim(i)); });
+    S.x.forEach(e => { if (e && compte(e)) ajoute(e.i, e.ch, e); });
     const r = await appel('/pilot-stock-cloturer', { method: 'POST', body: JSON.stringify({ date: S.date, appareil: S.appareil, lignes }) });
     S.cloture = new Date().toISOString(); saveLocal();
     message(`✅ Tournée du <b>${esc(S.date)}</b> clôturée : ${r.nb_refs} références, ${r.nb_colis} colis, archivée dans SharePoint.
@@ -734,23 +851,30 @@ async function chargerRepartition() {
     });
   } catch (e) { /* hors ligne : on garde la répartition locale */ }
 }
-async function chargerServeur() {
-  etatCloud('att', '☁ chargement…');
+async function chargerServeur(silencieux) {
+  if (syncEnCours) return;
+  if (!silencieux) etatCloud('att', '☁ chargement…');
+  const date = S.date, debut = new Date().toISOString();
   try {
-    const r = await appel('/pilot-stock-charger?date=' + encodeURIComponent(S.date));
+    const r = await appel('/pilot-stock-charger?date=' + encodeURIComponent(date));
+    if (date !== S.date || syncEnCours) return;
     const dist = r.sauvegarde && r.sauvegarde.etat;
-    if (dist && dist.date === S.date && (!S.maj || (dist.maj || '') > S.maj)) {
-      const locales = S.nouvelles;
-      S.nouvelles = (dist.nouvelles || []).slice();
-      locales.forEach(n => { if (!S.nouvelles.some(m => cleRef(m.E, m.detail) === cleRef(n.E, n.detail))) S.nouvelles.push(n); });
-      integrerNouvelles();
-      S.p = dist.p || {}; S.x = dist.x || []; S.cons = dist.cons || S.cons; S.maj = dist.maj; saveLocal();
-      message('Tournée du ' + esc(S.date) + ' reprise depuis SharePoint (sauvegardée le ' + new Date(r.sauvegarde.sauve_le).toLocaleString('fr-FR') + ' par « ' + esc(r.sauvegarde.appareil) + ' »).');
+    if (dist && dist.date === S.date) {
+      const avant = Object.keys(S.lignes).length, b = fusionner(dist);
+      if (!b.aEnvoyer || fige()) S.tSync = debut; else { enAttente = true; clearTimeout(tSave); tSave = setTimeout(sync, 1500); }
+      saveLocal();
+      if (!silencieux && !avant && b.recues) message('Tournée du ' + esc(S.date) + ' reprise depuis SharePoint (sauvegardée le ' + new Date(r.sauvegarde.sauve_le).toLocaleString('fr-FR') + ' par « ' + esc(r.sauvegarde.appareil) + ' »).');
+      else signaler(b, dist);
+      signaler(null, dist);
     }
-    etatCloud('ok', '☁ à jour');
-  } catch (e) { etatCloud('err', '⚠ hors ligne — saisie gardée sur la tablette'); }
-  render();
+    if (fige()) etatCloud('ok', '🔒 relevé du ' + S.date + ' figé — consultation seule');
+    else if (!enAttente) etatCloud('ok', '☁ à jour' + autreAppareil);
+  } catch (e) { if (!silencieux) etatCloud('err', '⚠ hors ligne — saisie gardée sur la tablette'); }
+  if (!silencieux) render(); else if (renduDiffere) rafraichir();
 }
+/* page restée ouverte : on récupère régulièrement les saisies des autres appareils */
+setInterval(() => { if (document.visibilityState === 'visible' && !enAttente) chargerServeur(true); }, 60000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (enAttente) sync(); else chargerServeur(true); } });
 /* ---------- nouvelle référence ---------- */
 ['E','D','F','G','H','I','J','K'].forEach(c => { document.getElementById('dl-' + c).innerHTML = (CHOIX[c] || []).map(v => `<option value="${esc(v)}">`).join(''); });
 $('#nf-M').innerHTML = (CHOIX.M || []).map(v => `<option>${esc(v)}</option>`).join('');
@@ -789,6 +913,11 @@ $('#nf-ok').onclick = () => {
   if (tr) { tr.classList.add('flash'); tr.scrollIntoView({ behavior: 'smooth', block: 'center' }); tr.querySelector('.qin').focus(); }
   toast(`✅ Nouvelle référence <b>${esc(c.E)}</b> créée — saisissez la quantité`);
 };
+if (!S.lignes || S.v !== 2) {   // passage au format horodaté : les lignes déjà sur l'appareil gardent l'heure de leur dernière saisie
+  S.lignes = {}; const t0 = S.maj || '';
+  Object.entries(lignesDepuis(S.p, S.x, i => REFS[i])).forEach(([k, v]) => { S.lignes[k] = Object.assign(v, { t: t0 }); });
+  S.v = 2;
+}
 window.addEventListener('online', () => { sync(); envoyerChambres(); if (S.pousserAttente) envoyerPousser(); });
 render();
 chargerListe().then(chargerPousser).then(chargerRepartition).then(chargerServeur);
