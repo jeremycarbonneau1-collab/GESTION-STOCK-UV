@@ -174,7 +174,7 @@ tr.ref.fait-sansdate{box-shadow:inset 4px 0 0 var(--crit)}
   <b>Date d'entrée obligatoire</b> dès qu'il y a des colis (plusieurs dates possibles : touchez-les toutes).
   Bouton <b>🔥</b> : produit <b>à pousser</b> par le commerce (récap par mail chaque matin, jusqu'à ce qu'on le décoche).
   La saisie est <b>sauvegardée sur la tablette</b> au fur et à mesure.
-  Généré depuis <b>TABLEAU_DES_VENTES_MAJ_3.xlsm</b> le 01/12/2026.</div>
+  Généré depuis <b>TABLEAU_DES_VENTES_MAJ_3.xlsm</b> le 02/12/2026.</div>
 
 <div class="jump no-print" id="jump"></div>
 <div class="entete-impr" id="entete-impr"></div>
@@ -259,8 +259,12 @@ function integrerNouvelles() {
 }
 integrerNouvelles();
 let LISTE = S.liste && S.liste.cles ? new Set(S.liste.cles) : null;
-const creeApresListe = i => { const n = vraieNv(REFS[i][5]); return !!n && (!S.liste || !n.cree || n.cree > (S.liste.maj || '')); };
-const dansListe = i => !LISTE || creeApresListe(i) || LISTE.has(cleRef(REFS[i][0], REFS[i][1])) || compte(prim(i)) || S.x.some(e => e && e.i === i && compte(e));
+/* une référence créée sur la tablette n'est affichée que tant que la liste STOCK n'a pas été renvoyée après sa création
+   (ensuite elle doit y figurer sous son vrai libellé) ; les créations anciennes sans date sont masquées.
+   Elle reste visible si elle est comptée, ou si on vient de la choisir. */
+const creeApresListe = i => { const n = vraieNv(REFS[i][5]); return !!n && (!S.liste || (!!n.cree && n.cree > (S.liste.maj || ''))); };
+let montrees = new Set();   // références choisies via l'alerte « existe déjà » (affichées même hors liste)
+const dansListe = i => !LISTE || montrees.has(i) || creeApresListe(i) || LISTE.has(cleRef(REFS[i][0], REFS[i][1])) || compte(prim(i)) || S.x.some(e => e && e.i === i && compte(e));
 const N8N = 'https://n8n.srv1745823.hstgr.cloud/webhook';
 let enAttente = false, tSave = null, modifsCh = [], tCh = null;
 const saveLocal = () => { try { localStorage.setItem(CLE, JSON.stringify(S)); } catch (e) {} };
@@ -788,6 +792,8 @@ async function chargerListe() {
       if (!a || connues.has(cleRef(a, b))) return;
       S.nouvelles.push({ E: a, detail: b, ch: 'NA', D: '', liste: true }); connues.add(cleRef(a, b));
     });
+    const cles = new Set(et.liste.map(([a, b]) => cleRef(a, b)));
+    S.nouvelles.forEach(n => { if (!n.liste && cles.has(cleRef(n.E, n.detail))) n.liste = true; });   // créée avant, maintenant dans le fichier STOCK
     integrerNouvelles();
     S.liste = { maj: et.maj || '', cles: et.liste.map(([a, b]) => cleRef(a, b)) };
     LISTE = new Set(S.liste.cles); saveLocal();
@@ -883,11 +889,60 @@ const champsForm = () => { const c = {}; ['E','D','F','G','H','I','J','K','M'].f
 function majApercu() {
   const c = champsForm(); const det = detailVentes(c);
   $('#nf-det').textContent = det || '—';
-  const k = cleRef(c.E, det), i = REFS.findIndex(r => cleRef(r[0], r[1]) === k);
-  $('#nf-err').textContent = c.E && i >= 0 ? `Cette référence existe déjà (${nomCh(chDe(i))}) : inutile de la créer.` : '';
-  return { c, det, existe: i };
+  const k = cleRef(c.E, det); let i = REFS.findIndex(r => cleRef(r[0], r[1]) === k), cachee = -1;
+  if (i >= 0 && vraieNv(REFS[i][5]) && !dansListe(i)) { cachee = i; i = -1; }   // ancienne création masquée : on la traite comme une création
+  $('#nf-err').innerHTML = c.E && i >= 0 ? `Cette référence existe déjà (${esc(nomCh(chDe(i)))}) : inutile de la créer. <button type="button" class="btn" data-utiliser="${i}">L'afficher</button>` : '';
+  return { c, det, existe: i, cachee };
 }
-$('#modal').addEventListener('input', majApercu);
+$('#modal').addEventListener('input', () => { alerteVue = ''; majApercu(); });
+/* ---------- références qui se ressemblent (palette, BIO, accents, fautes de frappe) ---------- */
+const sansAcc = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
+const normProd = s => sansAcc(s).replace(/\b(BIO|NEGOCE)\b/g, ' ').replace(/[^A-Z0-9]+/g, ' ').trim();
+const normTxt = s => sansAcc(s).replace(/(\d)\s*KGS?\b/g, '$1K').replace(/\s*([+\/-])\s*/g, '$1').replace(/\//g, '-').replace(/[^A-Z0-9+,.*-]+/g, ' ').trim();
+function morceaux(det) {   // détail ventes -> {cat, cal, emb} sans la palette
+  const s = String(det || '').split(' - ').map(x => x.trim()).filter(Boolean);
+  if (s.length > 1 && /PERDUE|EUROPE|PALETTE|CHEP|IFCO|80\*120|100\*120/i.test(s[s.length - 1])) s.pop();
+  let cat = '', cal = ''; const emb = [];
+  s.forEach(x => { if (/^cat /i.test(x)) cat = normTxt(x.slice(4)); else if (/^cal /i.test(x)) cal = normTxt(x.slice(4)); else emb.push(normTxt(x)); });
+  return { cat, cal, emb: emb.join(' ') };
+}
+function dice(a, b) {
+  a = a.replace(/\s+/g, ''); b = b.replace(/\s+/g, ''); if (a === b) return 1; if (a.length < 2 || b.length < 2) return 0;
+  const m = new Map(); for (let k = 0; k < a.length - 1; k++) { const g = a.slice(k, k + 2); m.set(g, (m.get(g) || 0) + 1); }
+  let n = 0; for (let k = 0; k < b.length - 1; k++) { const g = b.slice(k, k + 2), c = m.get(g); if (c) { n++; m.set(g, c - 1); } }
+  return 2 * n / (a.length + b.length - 2);
+}
+const romain = c => ({ I: '1', II: '2', III: '3' })[c] || c;
+function ressemblantes(c, det) {
+  const p = normProd(c.E), m = morceaux(det), out = [];
+  REFS.forEach((r, i) => {
+    if (vraieNv(REFS[i][5]) && !dansListe(i)) return;   // anciennes créations masquées : pas proposées
+    const rp = normProd(r[0]); if (!rp || !p) return;
+    const sp = rp === p ? 1 : (rp.includes(p) || p.includes(rp)) ? .92 : dice(rp, p);
+    if (sp < .8) return;
+    const rm = morceaux(r[1]);
+    if (m.cal && rm.cal && m.cal !== rm.cal) return;
+    if (m.cat && rm.cat && romain(m.cat) !== romain(rm.cat)) return;
+    const se = m.emb && rm.emb ? dice(m.emb, rm.emb) : .5;
+    if (se < .75) return;
+    out.push({ i, score: sp + se + (m.cal && m.cal === rm.cal ? .5 : 0) + (dansListe(i) ? .3 : 0) });
+  });
+  return out.sort((a, b) => b.score - a.score).slice(0, 4).map(x => x.i);
+}
+let alerteVue = '';
+function utiliserExistante(i) {
+  montrees.add(i); $('#modal').classList.remove('on');
+  recherche = String(REFS[i][0]).toUpperCase(); $('#q').value = REFS[i][0]; filtre = 'tout';
+  document.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x.dataset.f === 'tout')); render();
+  const tr = document.querySelector(`tr.ref[data-k="p${i}"]`);
+  if (tr) { tr.classList.add('flash'); tr.scrollIntoView({ behavior: 'smooth', block: 'center' }); tr.querySelector('.qin').focus(); }
+  toast(`👍 Référence existante utilisée : <b>${esc(REFS[i][0])}</b> — saisissez la quantité`);
+}
+$('#nf-err').addEventListener('click', ev => {
+  const b = ev.target.closest('button'); if (!b) return;
+  if (b.dataset.utiliser) utiliserExistante(+b.dataset.utiliser);
+  else if (b.dataset.creer) { alerteVue = b.dataset.creer; $('#nf-ok').click(); }
+});
 $('#nf-E').addEventListener('change', () => {   // reprise de la famille et de la palette d'une référence du même produit
   const p = $('#nf-E').value.trim().toUpperCase(), r = REFS.find(x => x[0].toUpperCase() === p);
   if (r) { if (!$('#nf-D').value) $('#nf-D').value = r[4] || ''; const ch = chDe(REFS.indexOf(r)); $('#nf-ch').value = ch; }
@@ -900,9 +955,19 @@ $('#nouvref').onclick = () => {
 };
 $('#nf-annuler').onclick = () => $('#modal').classList.remove('on');
 $('#nf-ok').onclick = () => {
-  const { c, det, existe } = majApercu();
+  const { c, det, existe, cachee } = majApercu();
   if (!c.E || !c.I || !c.M) { $('#nf-err').textContent = 'Produit, emballage et palette sont obligatoires.'; return; }
   if (existe >= 0) return;
+  const cands = ressemblantes(c, det), sig = cleRef(c.E, det);
+  if (cands.length && alerteVue !== sig) {
+    $('#nf-err').innerHTML = `<div style="background:#fff6e0;border:1.5px solid #e0a800;border-radius:10px;padding:10px 12px;color:var(--ink);font-weight:500">
+      ⚠ <b>Cette référence ressemble à ${cands.length > 1 ? 'des références qui existent' : 'une référence qui existe'} déjà</b> (palette, BIO ou orthographe différente ?)
+      ${cands.map(i => `<div style="display:flex;align-items:center;gap:10px;margin-top:8px"><button type="button" class="btn" data-utiliser="${i}" style="white-space:nowrap">Utiliser celle-ci</button>
+        <span><b>${esc(REFS[i][0])}</b><br><span style="font-size:13px;color:var(--muted)">${esc(REFS[i][1])} · ${esc(nomCh(chDe(i)))}</span></span></div>`).join('')}
+      <div style="margin-top:10px"><button type="button" class="btn sec" data-creer="${esc(sig)}">Non, c'est bien une nouvelle référence : créer quand même</button></div></div>`;
+    return;
+  }
+  if (cachee >= 0) { REFS[cachee][5].cree = new Date().toISOString(); REFS[cachee][5].ch = $('#nf-ch').value; save(); utiliserExistante(cachee); return; }
   const n = Object.assign({}, c, { detail: det, ch: $('#nf-ch').value, cree: new Date().toISOString() });
   S.nouvelles.push(n); integrerNouvelles();
   const i = REFS.length - 1;
