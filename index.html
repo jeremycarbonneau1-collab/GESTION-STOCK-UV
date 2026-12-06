@@ -174,7 +174,7 @@ tr.ref.fait-sansdate{box-shadow:inset 4px 0 0 var(--crit)}
   <b>Date d'entrée obligatoire</b> dès qu'il y a des colis (plusieurs dates possibles : touchez-les toutes).
   Bouton <b>🔥</b> : produit <b>à pousser</b> par le commerce (récap par mail chaque matin, jusqu'à ce qu'on le décoche).
   La saisie est <b>sauvegardée sur la tablette</b> au fur et à mesure.
-  Généré depuis <b>TABLEAU_DES_VENTES_MAJ_3.xlsm</b> le 02/12/2026.</div>
+  Généré depuis <b>TABLEAU_DES_VENTES_MAJ_3.xlsm</b> le 06/12/2026.</div>
 
 <div class="jump no-print" id="jump"></div>
 <div class="entete-impr" id="entete-impr"></div>
@@ -739,6 +739,14 @@ $('#cloturer').onclick = async ev => {
     b0.disabled = true; b0.textContent = '⏳ Vérification…';
     const ok = await sync(true); b0.disabled = false; b0.textContent = '✅ Clôturer la tournée'; render();
     if (!ok) return message('⚠ Pas de réseau : impossible de vérifier les saisies des autres appareils. Réessayez avec du réseau.', true);
+    if (S.cloture && b0.dataset.reclot !== '1') {   // relevé déjà clôturé (ici ou sur un autre appareil) : on demande avant de reclôturer
+      const h = new Date(S.cloture).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+      b0.dataset.reclot = '1'; b0.textContent = `⚠ Déjà clôturé à ${h} — reclôturer quand même ?`;
+      message(`ℹ️ Le relevé du <b>${esc(S.date)}</b> a <b>déjà été clôturé à ${h}</b>. Inutile de recommencer, sauf si vous avez corrigé des lignes depuis :
+        dans ce cas, touchez de nouveau le bouton pour reclôturer (l'archive du jour sera remplacée).`);
+      clearTimeout(b0._tReclot); b0._tReclot = setTimeout(() => { b0.dataset.reclot = ''; if (b0.dataset.arme !== '1') b0.textContent = '✅ Clôturer la tournée'; }, 10000);
+      return;
+    }
   }
   {
     const manque = [];
@@ -771,7 +779,7 @@ $('#cloturer').onclick = async ev => {
     REFS.forEach((r, i) => { if (compte(prim(i))) ajoute(i, chDe(i), prim(i)); });
     S.x.forEach(e => { if (e && compte(e)) ajoute(e.i, e.ch, e); });
     const r = await appel('/pilot-stock-cloturer', { method: 'POST', body: JSON.stringify({ date: S.date, appareil: S.appareil, lignes }) });
-    S.cloture = new Date().toISOString(); saveLocal();
+    S.cloture = new Date().toISOString(); b.dataset.reclot = ''; clearTimeout(b._tReclot); saveLocal(); enAttente = true; sync();   // l'heure de clôture est partagée avec les autres appareils
     message(`✅ Tournée du <b>${esc(S.date)}</b> clôturée : ${r.nb_refs} références, ${r.nb_colis} colis, archivée dans SharePoint.
       <a href="${esc(r.archive)}" target="_blank">Ouvrir l'archive du jour</a> — c'est ce fichier qu'on importe dans le TABLEAU DES VENTES.`);
   } catch (e) {
