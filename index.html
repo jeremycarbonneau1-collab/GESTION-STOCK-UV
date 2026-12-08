@@ -75,6 +75,16 @@ tr.ref.flash td{animation:flash 2.4s ease-out}
 .pbtn.on{filter:none;opacity:1;border-color:#DD6B20;background:#FFF3E6}
 .pous{display:inline-block;font-size:9.5px;font-weight:750;color:#fff;background:#DD6B20;border-radius:5px;padding:1px 6px;margin-left:7px}
 .chip.pousser.on{border-color:#DD6B20;background:#DD6B20}
+.par{display:inline-block;font-size:9.5px;font-weight:700;color:#2C5282;background:#E6EEF8;border:1px solid #BFD3EC;border-radius:5px;padding:0 6px;margin-left:7px}
+#multi b{color:var(--brand)}
+#pmesch{display:none;gap:8px;flex-wrap:wrap;align-items:center;margin:-4px 0 12px}
+#pmesch.on{display:flex}
+#pmesch .chip small{font-weight:600;opacity:.8}
+#mapp{position:fixed;inset:0;background:rgba(20,35,25,.45);display:none;align-items:center;justify-content:center;z-index:60}
+#mapp.on{display:flex}
+#mapp .box{background:#fff;border-radius:14px;padding:22px;max-width:420px;width:92%;box-shadow:0 12px 40px rgba(0,0,0,.25)}
+#mapp .box h3{margin:0 0 6px;color:var(--brand)}
+#mapp .choix{display:flex;flex-direction:column;gap:8px;margin:14px 0 6px}
 .nv{display:inline-block;font-size:9.5px;font-weight:750;color:#fff;background:#2B6CB0;border-radius:5px;padding:1px 6px;margin-left:7px}
 #modal{position:fixed;inset:0;background:rgba(20,30,25,.45);display:none;align-items:flex-start;justify-content:center;z-index:30;overflow:auto;padding:24px 10px}
 #modal.on{display:flex}
@@ -158,6 +168,7 @@ tr.ref.fait-sansdate{box-shadow:inset 4px 0 0 var(--crit)}
   <span class="pill" id="cloud">☁ …</span>
 </div>
 <div class="note no-print cache" id="msg"></div>
+<div class="note no-print cache" id="multi" style="background:#EEF4FB;border-color:#BFD3EC;color:#24456E"></div>
 
 <div class="filters no-print">
   <input id="q" type="search" placeholder="🔍 Chercher un produit, un emballage, une marque…">
@@ -165,7 +176,18 @@ tr.ref.fait-sansdate{box-shadow:inset 4px 0 0 var(--crit)}
   <button class="chip" data-f="afaire">À compter</button>
   <button class="chip" data-f="fait">Comptés</button>
   <button class="chip pousser" data-f="pousser" title="Produits que le commerce doit pousser : récap envoyé chaque matin">🔥 À pousser <span id="nb-pousser"></span></button>
+  <button class="chip" id="mesch" type="button" title="Se répartir les chambres entre appareils">🧭 Mes chambres : toutes</button>
 </div>
+<div class="no-print" id="pmesch"></div>
+<div id="mapp"><div class="box">
+  <h3>Quel est cet appareil ?</h3>
+  <div style="font-size:13.5px;color:var(--muted)">Le nom apparaît sur les lignes saisies ici, pour savoir qui a compté quoi quand plusieurs appareils font le relevé en même temps.</div>
+  <div class="choix">
+    <button class="btn" type="button" data-nom="Tablette frigo">📟 Tablette frigo</button>
+    <button class="btn" type="button" data-nom="PC bureau">💻 PC bureau</button>
+    <div style="display:flex;gap:8px"><input id="mapp-autre" placeholder="Autre nom…" style="flex:1;padding:9px 11px;border:1.5px solid var(--line);border-radius:9px;font:inherit"><button class="btn sec" type="button" id="mapp-ok">OK</button></div>
+  </div>
+</div></div>
 
 <div class="note no-print">Une ligne = <b>une référence de l'onglet « stock »</b> du TABLEAU DES VENTES
   (produit + emballage, calibre, marque, palette), avec la même clé que les vendeurs.
@@ -174,7 +196,7 @@ tr.ref.fait-sansdate{box-shadow:inset 4px 0 0 var(--crit)}
   <b>Date d'entrée obligatoire</b> dès qu'il y a des colis (plusieurs dates possibles : touchez-les toutes).
   Bouton <b>🔥</b> : produit <b>à pousser</b> par le commerce (récap par mail chaque matin, jusqu'à ce qu'on le décoche).
   La saisie est <b>sauvegardée sur la tablette</b> au fur et à mesure.
-  Généré depuis <b>TABLEAU_DES_VENTES_MAJ_3.xlsm</b> le 06/12/2026.</div>
+  Généré depuis <b>TABLEAU_DES_VENTES_MAJ_3.xlsm</b> le 08/12/2026.</div>
 
 <div class="jump no-print" id="jump"></div>
 <div class="entete-impr" id="entete-impr"></div>
@@ -281,6 +303,8 @@ async function appel(chemin, opts) {
    le relevé du serveur et fusionne : pour une même ligne, la saisie la plus récente gagne ; les lignes saisies
    ailleurs sont ajoutées. Plus aucun appareil ne peut effacer le travail d'un autre. */
 const POSTE = (() => { try { let p = localStorage.getItem('univert-poste'); if (!p) { p = Math.random().toString(36).slice(2, 8); localStorage.setItem('univert-poste', p); } return p; } catch (e) { return 'inconnu'; } })();
+/* 08/12/2026 : répartition des chambres entre appareils (propre à chaque appareil) */
+let MESCH = (() => { try { return JSON.parse(localStorage.getItem('univert-mes-chambres') || '[]').filter(id => CHAMBRES.some(c => c.id === id)); } catch (e) { return []; } })();
 const vide = e => !e || ((e.q ?? '') === '' && !String(e.d || '').trim() && !String(e.c || '').trim());
 const memeVal = (a, b) => !!a.suppr === !!b.suppr && (a.q ?? '') === (b.q ?? '') && (a.d || '') === (b.d || '') && (a.c || '') === (b.c || '') && (a.ch || '') === (b.ch || '');
 function lignesDepuis(p, x, ref) {
@@ -292,8 +316,8 @@ function lignesDepuis(p, x, ref) {
 const lignesActuelles = () => lignesDepuis(S.p, S.x, i => REFS[i]);
 function horodater() {
   const now = new Date().toISOString(), cur = lignesActuelles(), L = S.lignes;
-  Object.keys(cur).forEach(k => { const o = L[k]; if (!o || !memeVal(o, cur[k])) L[k] = Object.assign({}, cur[k], { t: now }); });
-  Object.keys(L).forEach(k => { if (!cur[k] && !L[k].suppr) L[k] = { suppr: 1, t: now }; });
+  Object.keys(cur).forEach(k => { const o = L[k]; if (!o || !memeVal(o, cur[k])) L[k] = Object.assign({}, cur[k], { t: now, par: S.appareil || '' }); });
+  Object.keys(L).forEach(k => { if (!cur[k] && !L[k].suppr) L[k] = { suppr: 1, t: now, par: S.appareil || '' }; });
 }
 function lignesDe(et) {   // relevé d'un autre appareil (ancien format : reconstruit depuis p/x, sans horodatage)
   if (et.v >= 2 && et.lignes) return et.lignes;
@@ -349,9 +373,54 @@ let renduDiffere = false;
 const saisieEnCours = () => { const a = document.activeElement; return (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest('#chambres')) || document.querySelector('.modal.on, #mdates.on, #modal.on'); };
 function rafraichir() { if (saisieEnCours()) { renduDiffere = true; return; } renduDiffere = false; render(); }
 document.addEventListener('focusout', () => setTimeout(() => { if (renduDiffere && !saisieEnCours()) { renduDiffere = false; render(); } }, 400));
-let autreAppareil = '';
-function signaler(b, et) {
-  autreAppareil = et && et.poste && et.poste !== POSTE && Date.now() - new Date(et.maj || 0) < 15 * 60e3 ? ' · 👥 fusion avec un 2e appareil' : '';
+let autreAppareil = '', AUTRES = [];
+/* 08/12/2026 : un fichier par appareil sur SharePoint. Le serveur renvoie tous les fichiers du jour (postes) :
+   on fusionne chacun dans le relevé local, puis on ne réécrit QUE notre propre fichier. */
+const docsDe = r => ((r && r.postes) || (r && r.sauvegarde ? [r.sauvegarde] : [])).filter(d => d && d.etat && d.etat.date === S.date);
+function fusionnerTous(docs) {
+  const tot = { recues: 0, conflits: [], aEnvoyer: 0 };
+  const propre = docs.find(d => d.etat.poste === POSTE);
+  horodater();
+  /* conflit = une ligne que j'ai saisie il y a moins de 10 min et qu'un autre appareil a modifiée après moi (sa saisie gagne) : signalé une fois */
+  const depuis = new Date(Date.now() - 10 * 60e3).toISOString(), miennes = {};
+  Object.entries(S.lignes || {}).forEach(([k, v]) => { if (v.par === S.appareil && (v.t || '') > depuis) miennes[k] = v; });
+  docs.forEach(d => { if (d !== propre) tot.recues += fusionner(d.etat).recues; });
+  Object.keys(miennes).forEach(k => { const v = S.lignes[k]; if (v && v !== miennes[k] && v.par !== S.appareil && !memeVal(v, miennes[k])) tot.conflits.push(k); });
+  if (propre) fusionner(propre.etat); else horodater();   // notre propre fichier (utile si la page a été vidée)
+  const R = propre ? lignesDe(propre.etat) : {};
+  tot.aEnvoyer = Object.keys(S.lignes).filter(k => !R[k] ? !S.lignes[k].suppr : !memeVal(S.lignes[k], R[k])).length;
+  AUTRES = docs.filter(d => d.etat.poste && d.etat.poste !== POSTE).map(d => ({ nom: d.etat.appareil || d.appareil || 'autre appareil', poste: d.etat.poste,
+    maj: d.etat.maj || d.sauve_le || '', mesCh: Array.isArray(d.etat.mesCh) ? d.etat.mesCh : [] }));
+  return tot;
+}
+const ilYa = iso => { const s = Math.max(0, (Date.now() - new Date(iso)) / 1000); return s < 60 ? 'il y a quelques secondes' : s < 3600 ? `il y a ${Math.round(s / 60)} min` : 'à ' + new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); };
+const actif = a => a.maj && Date.now() - new Date(a.maj) < 5 * 60e3;
+const nomCourtCh = id => id === 'ST' ? 'STATION' : id === 'NA' ? 'à affecter' : id;
+function majMulti() {
+  const el = $('#multi'); if (!el) return;
+  autreAppareil = AUTRES.some(actif) ? ' · 👥 ' + AUTRES.filter(actif).map(a => a.nom).join(', ') + ' aussi' : '';
+  if (!AUTRES.length) { el.classList.add('cache'); el.innerHTML = ''; majMesCh(); return; }
+  const nbPar = {}; Object.values(S.lignes).forEach(v => { if (!v.suppr && (v.q ?? '') !== '' && v.par) nbPar[v.par] = (nbPar[v.par] || 0) + 1; });
+  const mes = new Set(MESCH);
+  el.innerHTML = '👥 <b>Autres appareils sur ce relevé :</b> ' + AUTRES.map(a => {
+    const commun = a.mesCh.filter(c => mes.has(c));
+    return `<b>${esc(a.nom)}</b> (${a.mesCh.length ? 'chambres ' + a.mesCh.map(nomCourtCh).join(', ') : 'toutes les chambres'} · ${nbPar[a.nom] || 0} ligne(s) · ${actif(a) ? '🟢 ' : ''}dernière saisie ${ilYa(a.maj)})`
+      + (commun.length ? ` <span style="color:var(--crit);font-weight:700">⚠ ${commun.map(nomCourtCh).join(', ')} aussi dans vos chambres</span>` : '');
+  }).join(' · ') + ` — vos saisies et les leurs sont regroupées automatiquement.`;
+  el.classList.remove('cache'); majMesCh();
+}
+function majMesCh() {
+  const bt = $('#mesch'), pn = $('#pmesch'); if (!bt) return;
+  bt.textContent = '🧭 Mes chambres : ' + (MESCH.length ? MESCH.map(nomCourtCh).join(', ') : 'toutes');
+  bt.classList.toggle('on', !!MESCH.length);
+  if (!pn.classList.contains('on')) return;
+  const prises = {}; AUTRES.forEach(a => a.mesCh.forEach(c => { (prises[c] = prises[c] || []).push(a.nom); }));
+  pn.innerHTML = '<span style="font-size:13px;color:var(--muted)">Chambres comptées sur <b>cet appareil</b> :</span>' + CHAMBRES.map(c =>
+    `<button class="chip${MESCH.includes(c.id) ? ' on' : ''}" type="button" data-mch="${esc(c.id)}">${esc(c.nom)}${prises[c.id] ? ` <small>· ${esc(prises[c.id].join(', '))}</small>` : ''}</button>`).join('')
+    + '<button class="chip" type="button" data-mch="*">Toutes</button>';
+}
+function signaler(b) {
+  majMulti();
   if (!b) return;
   if (b.conflits.length) {
     message(`⚠ <b>${b.conflits.length} ligne(s) modifiée(s) en même temps sur un autre appareil</b> : la saisie la plus récente a été gardée. À vérifier :<br>` +
@@ -372,12 +441,10 @@ async function sync(force) {   // fusion avec le serveur puis envoi ; renvoie tr
   syncEnCours = (async () => {
     const r = await appel('/pilot-stock-charger?date=' + encodeURIComponent(date));
     if (date !== S.date) return;
-    const dist = r.sauvegarde && r.sauvegarde.etat;
-    let b = null;
-    if (dist && dist.date === S.date) b = fusionner(dist); else horodater();
-    S.v = 2; S.poste = POSTE;
+    const b = fusionnerTous(docsDe(r));
+    S.v = 2; S.poste = POSTE; S.mesCh = MESCH.slice();
     await appel('/pilot-stock-sauver', { method: 'POST', body: JSON.stringify({ date: S.date, appareil: S.appareil, poste: POSTE, etat: S }) });
-    S.tSync = debut; saveLocal(); signaler(b, dist);
+    S.tSync = debut; saveLocal(); signaler(b);
   })();
   try {
     await syncEnCours;
@@ -455,10 +522,17 @@ function optionsComm(val) {
 }
 const optionsCh = cur => CHAMBRES.map(k => `<option value="${k.id}"${k.id===cur?' selected':''}>${k.id==='ST'?'STATION':k.id==='NA'?'—':k.id}</option>`).join('');
 
+function cleLigne(key, i, e) {   // clé de la ligne dans S.lignes (même calcul que lignesDepuis)
+  const r = REFS[i]; if (key[0] === 'p') return 'p|' + cleRef(r[0], r[1]);
+  const xi = +key.slice(1); let n = 0; for (let j = 0; j <= xi; j++) { const f = S.x[j]; if (f && f.i === e.i && f.ch === e.ch) n++; }
+  return 'x|' + cleRef(r[0], r[1]) + '|' + e.ch + '|' + n;
+}
+const tagPar = (key, i, e) => { if (!compte(e) || !S.lignes) return ''; const l = S.lignes[cleLigne(key, i, e)];
+  return l && !l.suppr && l.par && l.par !== S.appareil ? `<span class="par" title="Saisi ${esc(ilYa(l.t))}">✎ ${esc(l.par)}</span>` : ''; };
 function ligneRef(key, i, e, split) {
   const r = REFS[i];
   return `<tr class="ref${compte(e)?' fait':''}" data-k="${key}">
-    <td class="det">${esc(r[1]) || '<i>(sans détail)</i>'}${split?'<span class="split">2e chambre</span>':''}${!split && r[3] && !S.layout[i]?'<span class="aconf">à confirmer</span>':''}${vraieNv(r[5])?'<span class="nv">nouvelle</span>':''}${!split && S.pousser[cleRef(r[0], r[1])]?'<span class="pous">🔥 à pousser</span>':''}</td>
+    <td class="det">${esc(r[1]) || '<i>(sans détail)</i>'}${split?'<span class="split">2e chambre</span>':''}${!split && r[3] && !S.layout[i]?'<span class="aconf">à confirmer</span>':''}${vraieNv(r[5])?'<span class="nv">nouvelle</span>':''}${!split && S.pousser[cleRef(r[0], r[1])]?'<span class="pous">🔥 à pousser</span>':''}${tagPar(key, i, e)}</td>
     <td><div class="qty">
       <button class="qbtn" data-d="-1">−</button>
       <input class="qin${compte(e)?' rempli':''}" inputmode="numeric" value="${esc(e.q)}" placeholder="qté"${lotsMultiples(e) ? ' readonly title="Total des dates : modifier via la case date" style="background:#F3F6F2"' : ''}>
@@ -486,6 +560,7 @@ function render() {
   const box = $('#chambres');
   let html = '', jump = '';
   CHAMBRES.forEach((c, ci) => {
+    if (MESCH.length && !MESCH.includes(c.id) && !recherche) return;   // chambres d'un autre appareil (la recherche montre tout)
     const lignes = [];
     REFS.forEach((r, i) => { if (chDe(i) === c.id && dansListe(i)) lignes.push({key:'p'+i, i, e:prim(i), split:false}); });
     S.x.forEach((e, xi) => { if (e && e.ch === c.id) lignes.push({key:'x'+xi, i:e.i, e, split:true}); });
@@ -606,9 +681,26 @@ $('#d-jour').addEventListener('change', async ev => {
   if (enAttente) { clearTimeout(tSave); await sync(); }
   S.date = ev.target.value.trim(); S.p = {}; S.x = []; S.lignes = {}; S.reset = ''; S.tSync = ''; S.cloture = null; S.maj = ''; saveLocal(); render(); chargerServeur();
 });
-if (!S.appareil) S.appareil = 'tablette';
+/* nom de l'appareil : demandé une fois, gardé sur l'appareil (et non dans le relevé partagé) */
+const NOM_APP = (() => { try { return localStorage.getItem('univert-appareil-nom') || ''; } catch (e) { return ''; } })();
+const nommer = nom => { nom = String(nom || '').trim().slice(0, 30); if (!nom) return; S.appareil = nom; $('#appareil').value = nom;
+  try { localStorage.setItem('univert-appareil-nom', nom); } catch (e) {} $('#mapp').classList.remove('on'); save(); rafraichir(); majMulti(); };
+S.appareil = NOM_APP || (S.appareil && S.appareil !== 'tablette' ? S.appareil : '');
 $('#appareil').value = S.appareil;
-$('#appareil').addEventListener('change', ev => { S.appareil = ev.target.value.trim() || 'tablette'; save(); });
+if (!S.appareil) { S.appareil = 'tablette'; $('#mapp').classList.add('on'); }
+$('#mapp').addEventListener('click', ev => { const t = ev.target.closest('[data-nom]'); if (t) nommer(t.dataset.nom); });
+$('#mapp-ok').onclick = () => nommer($('#mapp-autre').value);
+$('#mapp-autre').addEventListener('keydown', ev => { if (ev.key === 'Enter') nommer(ev.target.value); });
+$('#appareil').addEventListener('change', ev => nommer(ev.target.value.trim() || 'tablette'));
+$('#mesch').onclick = () => { $('#pmesch').classList.toggle('on'); majMesCh(); };
+$('#pmesch').addEventListener('click', ev => {
+  const t = ev.target.closest('[data-mch]'); if (!t) return;
+  const id = t.dataset.mch;
+  MESCH = id === '*' ? [] : MESCH.includes(id) ? MESCH.filter(x => x !== id) : MESCH.concat(id);
+  if (MESCH.length === CHAMBRES.length) MESCH = [];
+  try { localStorage.setItem('univert-mes-chambres', JSON.stringify(MESCH)); } catch (e) {}
+  S.mesCh = MESCH.slice(); majMulti(); render(); save();
+});
 
 /* ---------- exports ---------- */
 const csvCell = v => /[;"\r\n]/.test(String(v ?? '')) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v ?? '');
@@ -739,6 +831,15 @@ $('#cloturer').onclick = async ev => {
     b0.disabled = true; b0.textContent = '⏳ Vérification…';
     const ok = await sync(true); b0.disabled = false; b0.textContent = '✅ Clôturer la tournée'; render();
     if (!ok) return message('⚠ Pas de réseau : impossible de vérifier les saisies des autres appareils. Réessayez avec du réseau.', true);
+    const encore = AUTRES.filter(a => a.maj && Date.now() - new Date(a.maj) < 3 * 60e3);
+    if (encore.length && b0.dataset.autres !== '1') {   // un autre appareil saisit encore : on prévient avant de clôturer
+      const noms = encore.map(a => a.nom).join(', ');
+      b0.dataset.autres = '1'; b0.textContent = `⚠ ${noms} saisit encore — clôturer quand même ?`;
+      message(`👥 <b>${esc(noms)}</b> a saisi il y a moins de 3 minutes sur ce relevé. Attendez qu'il ait fini (ses lignes arrivent ici automatiquement),
+        ou touchez de nouveau le bouton pour clôturer maintenant avec ce qui est déjà saisi.`);
+      clearTimeout(b0._tAutres); b0._tAutres = setTimeout(() => { b0.dataset.autres = ''; if (b0.dataset.arme !== '1') b0.textContent = '✅ Clôturer la tournée'; }, 10000);
+      return;
+    }
     if (S.cloture && b0.dataset.reclot !== '1') {   // relevé déjà clôturé (ici ou sur un autre appareil) : on demande avant de reclôturer
       const h = new Date(S.cloture).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
       b0.dataset.reclot = '1'; b0.textContent = `⚠ Déjà clôturé à ${h} — reclôturer quand même ?`;
@@ -769,7 +870,9 @@ $('#cloturer').onclick = async ev => {
   if (!lignes.length) return message('Rien de compté : rien à clôturer.', true);
   const na = lignes.filter(l => !l.chambre).length;
   if (b.dataset.arme !== '1') {
-    b.dataset.arme = '1'; b.textContent = `Confirmer la clôture (${lignes.length} lignes${na ? ', dont ' + na + ' sans chambre' : ''}) ?`;
+    const parApp = {}; Object.values(S.lignes || {}).forEach(v => { if (!v.suppr && (v.q ?? '') !== '' && v.par) parApp[v.par] = (parApp[v.par] || 0) + 1; });
+    const det = Object.keys(parApp).length > 1 ? ' — ' + Object.entries(parApp).map(([n, k]) => n + ' ' + k).join(', ') : '';
+    b.dataset.arme = '1'; b.textContent = `Confirmer la clôture (${lignes.length} lignes${na ? ', dont ' + na + ' sans chambre' : ''}${det}) ?`;
     setTimeout(() => { b.dataset.arme = ''; b.textContent = '✅ Clôturer la tournée'; }, 5000); return;
   }
   b.dataset.arme = ''; b.disabled = true; b.textContent = '⏳ Clôture en cours…';
@@ -779,7 +882,7 @@ $('#cloturer').onclick = async ev => {
     REFS.forEach((r, i) => { if (compte(prim(i))) ajoute(i, chDe(i), prim(i)); });
     S.x.forEach(e => { if (e && compte(e)) ajoute(e.i, e.ch, e); });
     const r = await appel('/pilot-stock-cloturer', { method: 'POST', body: JSON.stringify({ date: S.date, appareil: S.appareil, lignes }) });
-    S.cloture = new Date().toISOString(); b.dataset.reclot = ''; clearTimeout(b._tReclot); saveLocal(); enAttente = true; sync();   // l'heure de clôture est partagée avec les autres appareils
+    S.cloture = new Date().toISOString(); b.dataset.reclot = ''; b.dataset.autres = ''; clearTimeout(b._tReclot); clearTimeout(b._tAutres); saveLocal(); enAttente = true; sync();   // l'heure de clôture est partagée avec les autres appareils
     message(`✅ Tournée du <b>${esc(S.date)}</b> clôturée : ${r.nb_refs} références, ${r.nb_colis} colis, archivée dans SharePoint.
       <a href="${esc(r.archive)}" target="_blank">Ouvrir l'archive du jour</a> — c'est ce fichier qu'on importe dans le TABLEAU DES VENTES.`);
   } catch (e) {
@@ -872,22 +975,22 @@ async function chargerServeur(silencieux) {
   try {
     const r = await appel('/pilot-stock-charger?date=' + encodeURIComponent(date));
     if (date !== S.date || syncEnCours) return;
-    const dist = r.sauvegarde && r.sauvegarde.etat;
-    if (dist && dist.date === S.date) {
-      const avant = Object.keys(S.lignes).length, b = fusionner(dist);
+    const docs = docsDe(r);
+    if (docs.length) {
+      const avant = Object.keys(S.lignes).length, b = fusionnerTous(docs);
       if (!b.aEnvoyer || fige()) S.tSync = debut; else { enAttente = true; clearTimeout(tSave); tSave = setTimeout(sync, 1500); }
       saveLocal();
-      if (!silencieux && !avant && b.recues) message('Tournée du ' + esc(S.date) + ' reprise depuis SharePoint (sauvegardée le ' + new Date(r.sauvegarde.sauve_le).toLocaleString('fr-FR') + ' par « ' + esc(r.sauvegarde.appareil) + ' »).');
-      else signaler(b, dist);
-      signaler(null, dist);
-    }
+      if (!silencieux && !avant && b.recues) { message('Tournée du ' + esc(S.date) + ' reprise depuis SharePoint (' + docs.map(d => '« ' + esc(d.etat.appareil || d.appareil || '?') + ' »').join(', ') + ').'); signaler(null); }
+      else signaler(b);
+    } else { AUTRES = []; majMulti(); }
     if (fige()) etatCloud('ok', '🔒 relevé du ' + S.date + ' figé — consultation seule');
     else if (!enAttente) etatCloud('ok', '☁ à jour' + autreAppareil);
   } catch (e) { if (!silencieux) etatCloud('err', '⚠ hors ligne — saisie gardée sur la tablette'); }
   if (!silencieux) render(); else if (renduDiffere) rafraichir();
 }
 /* page restée ouverte : on récupère régulièrement les saisies des autres appareils */
-setInterval(() => { if (document.visibilityState === 'visible' && !enAttente) chargerServeur(true); }, 60000);
+let tic = 0;
+setInterval(() => { tic++; if (document.visibilityState === 'visible' && !enAttente && (AUTRES.some(actif) || tic % 4 === 0)) chargerServeur(true); }, 15000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (enAttente) sync(); else chargerServeur(true); } });
 /* ---------- nouvelle référence ---------- */
 ['E','D','F','G','H','I','J','K'].forEach(c => { document.getElementById('dl-' + c).innerHTML = (CHOIX[c] || []).map(v => `<option value="${esc(v)}">`).join(''); });
