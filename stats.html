@@ -170,7 +170,7 @@ async function tout(recalcul) {
     fetch(W + '/pilot-stock-sauver', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ date: CACHE_DATE, appareil: 'page statistiques', etat: { jours, maj: new Date().toISOString() } }) }).catch(() => {});
   }
-  STATS = dates.map(d => CACHE[d] !== undefined ? CACHE[d] : CACHE['~' + d]).filter(Boolean);
+  STATS = dates.map(d => CACHE[d] !== undefined ? CACHE[d] : CACHE['~' + d]).filter(s => s && s.lignes >= 20);   // moins de 20 lignes = essai
   $('#etat').textContent = `${STATS.length} relevés depuis le ${fr(DEBUT_SAISON)} · mis à jour ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
   afficher();
 }
