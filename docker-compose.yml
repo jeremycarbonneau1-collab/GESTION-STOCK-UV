@@ -8,7 +8,7 @@ services:
     entrypoint:
       - /bin/sh
       - -c
-      - 'for f in index.html bascule.html; do if wget -q -O /tmp/$$f "$$APP_URL/$$f" && [ -s /tmp/$$f ]; then cp /tmp/$$f /usr/share/nginx/html/$$f && echo "$$f mis a jour depuis GitHub"; else echo "$$f : telechargement impossible, version actuelle conservee"; fi; done; exec nginx -g "daemon off;"'
+      - 'for f in index.html bascule.html stats.html; do if wget -q -O /tmp/$$f "$$APP_URL/$$f" && [ -s /tmp/$$f ]; then cp /tmp/$$f /usr/share/nginx/html/$$f && echo "$$f mis a jour depuis GitHub"; else echo "$$f : telechargement impossible, version actuelle conservee"; fi; done; exec nginx -g "daemon off;"'
     volumes:
       - ./html:/usr/share/nginx/html
     networks:

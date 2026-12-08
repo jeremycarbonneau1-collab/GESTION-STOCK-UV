@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UNI-VERT — Statistiques des relevés de stock</title>
+<style>
+:root{--brand:#1E5631;--brand-2:#2E7D46;--ink:#20312A;--muted:#5C6E64;--faint:#8C9C93;--bg:#F4F6F3;--line:#DDE5DE;--crit:#B3372B;--attn:#B07818;--blue:#2B6CB0}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.5 "Segoe UI",system-ui,-apple-system,Arial,sans-serif}
+.navbar{background:var(--brand);color:#fff;padding:12px 0}
+.wrap{max-width:1180px;margin:0 auto;padding:0 18px}
+.navbar .wrap{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.navbar h1{font-size:18px}
+.navbar a{color:#DDEFE2;font-size:13px;margin-left:auto}
+main{padding:18px 0 40px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.kpi .l{font-size:12px;color:var(--muted)}
+.kpi .v{font-size:24px;font-weight:750;color:var(--brand);font-variant-numeric:tabular-nums}
+.kpi .s{font-size:12px;color:var(--faint)}
+.carte{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:16px}
+.carte h2{font-size:15px;color:var(--brand);margin-bottom:10px}
+.barre{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.btn{background:var(--brand-2);color:#fff;border:none;border-radius:9px;padding:8px 14px;font:inherit;font-weight:650;cursor:pointer}
+.btn.sec{background:#fff;color:var(--brand);border:1.5px solid var(--brand-2)}
+select{font:inherit;padding:6px 8px;border:1.5px solid var(--line);border-radius:8px}
+.etat{font-size:13px;color:var(--muted)}
+/* frise horaire */
+.frise{position:relative}
+.fr-l{display:grid;grid-template-columns:120px 1fr 70px;align-items:center;gap:10px;height:30px}
+.fr-l .d{font-size:13px;font-weight:600}
+.fr-l .d small{font-weight:400;color:var(--faint)}
+.fr-l .x{position:relative;height:20px;background-image:linear-gradient(90deg,#E3EAE4 1px,transparent 1px)}
+.fr-l .b{position:absolute;top:3px;height:14px;border-radius:5px;background:var(--brand-2)}
+.fr-l .b.app{background:#9DB8A6}
+.fr-l .p{position:absolute;top:3px;height:14px;background:repeating-linear-gradient(45deg,#fff 0,#fff 3px,#CFE0D4 3px,#CFE0D4 6px)}
+.fr-l .c{position:absolute;top:-2px;width:3px;height:24px;background:var(--crit);border-radius:2px}
+.fr-l .r{font-size:12px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.axe{display:grid;grid-template-columns:120px 1fr 70px;gap:10px;font-size:11px;color:var(--faint)}
+.axe div:nth-child(2){position:relative;height:16px}.axe span{position:absolute;transform:translateX(-50%)}
+.leg{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:8px}
+.leg i{display:inline-block;width:14px;height:10px;border-radius:3px;vertical-align:middle;margin-right:5px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-size:12px;color:var(--muted);font-weight:650;border-bottom:2px solid var(--line);padding:6px 8px;white-space:nowrap}
+td{border-bottom:1px solid var(--line);padding:6px 8px;font-variant-numeric:tabular-nums;vertical-align:top}
+td.n,th.n{text-align:right}
+.app{color:var(--faint)}
+.tag{display:inline-block;font-size:11px;border-radius:5px;padding:0 6px;margin:1px 3px 1px 0;background:#E6EEF8;color:#2C5282;border:1px solid #BFD3EC}
+.tag.w{background:#FFF4E5;color:#8A5A12;border-color:#F0D3A6}
+.aide{font-size:12.5px;color:var(--muted);margin-top:8px}
+@media (max-width:700px){.fr-l,.axe{grid-template-columns:84px 1fr 48px}}
+</style>
+</head>
+<body>
+<div class="navbar"><div class="wrap"><h1>📊 Statistiques des relevés de stock</h1><a href="./">← Outil de relevé</a></div></div>
+<main class="wrap">
+  <div class="barre">
+    <label class="etat">Période <select id="periode"><option value="10">10 derniers relevés</option><option value="30" selected>30 derniers relevés</option><option value="999">Depuis le début</option></select></label>
+    <label class="etat">Jours <select id="jours"><option value="tous">Tous</option><option value="sem">Lundi → vendredi</option><option value="we">Samedi / dimanche</option></select></label>
+    <button class="btn sec" id="recalc" type="button">↻ Recalculer</button>
+    <span class="etat" id="etat">Chargement…</span>
+  </div>
+  <div class="kpis" id="kpis"></div>
+  <div class="carte">
+    <h2>Horaires de saisie</h2>
+    <div class="axe"><div></div><div id="axe"></div><div></div></div>
+    <div class="frise" id="frise"></div>
+    <div class="leg"><span><i style="background:var(--brand-2)"></i>saisie (1ère → dernière ligne)</span><span><i style="background:repeating-linear-gradient(45deg,#fff 0,#fff 3px,#CFE0D4 3px,#CFE0D4 6px)"></i>pause &gt; 20 min</span><span><i style="background:var(--crit);width:4px"></i>clôture</span><span><i style="background:#9DB8A6"></i>fin estimée (avant le 01/12, pas d'heure par ligne)</span></div>
+  </div>
+  <div class="carte">
+    <h2>Détail par relevé</h2>
+    <div style="overflow-x:auto"><table>
+      <thead><tr><th>Relevé</th><th>Début</th><th>Fin</th><th>Clôture</th><th class="n">Durée</th><th class="n">Lignes</th><th class="n">Lignes / h</th><th>Appareils</th><th>Remarques</th></tr></thead>
+      <tbody id="tb"></tbody>
+    </table></div>
+    <div class="aide">Début = 1ère ligne comptée, fin = dernière ligne comptée (heure de Paris). Durée = de la 1ère à la dernière ligne, pauses de plus de 20 min déduites.
+      Une ou deux lignes corrigées plus de 45 min après la fin ne repoussent pas la fin (« corrections tardives »).
+      Avant le 01/12/2026 les lignes n'étaient pas horodatées : seule la fin est estimée (dernière sauvegarde).</div>
+  </div>
+</main>
+<script>
+const W = 'https://n8n.srv1745823.hstgr.cloud/webhook';
+const DEBUT_SAISON = new Date(2026, 10, 13);   // 13/11/2026 : premier relevé sur tablette
+const CACHE_DATE = '03/01/2000';               // emplacement réservé : statistiques des relevés terminés
+const JOURS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fr = d => String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
+const iso = s => { const [j, m, a] = s.split('/'); return a + '-' + m + '-' + j; };
+/* minutes depuis minuit, heure de Paris */
+const minParis = t => { const p = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(t));
+  return +p.find(x => x.type === 'hour').value * 60 + +p.find(x => x.type === 'minute').value; };
+const jourParis = t => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(t));
+const hm = m => m == null ? '' : String(Math.floor(m / 60) % 24).padStart(2, '0') + 'h' + String(Math.round(m % 60)).padStart(2, '0');
+const duree = m => m == null ? '' : Math.floor(m / 60) + 'h' + String(Math.round(m % 60)).padStart(2, '0');
+
+async function charger(date) {
+  const r = await fetch(W + '/pilot-stock-charger?date=' + encodeURIComponent(date));
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+/* statistiques d'un relevé à partir des brouillons de tous les appareils */
+function calculer(date, r) {
+  const docs = (r.postes && r.postes.length ? r.postes : (r.sauvegarde ? [r.sauvegarde] : [])).filter(d => d && d.etat && d.etat.date === date);
+  if (!docs.length) return null;
+  const L = {}; let cloture = '', maj = '', ancien = false;
+  docs.forEach(d => {
+    const e = d.etat;
+    if (e.cloture && e.cloture > cloture) cloture = e.cloture;
+    const m = e.maj || d.sauve_le || ''; if (m > maj) maj = m;
+    if (e.lignes) Object.entries(e.lignes).forEach(([k, v]) => { if (!L[k] || (v.t || '') > (L[k].t || '')) L[k] = v; });
+    else ancien = true;
+    if (!e.lignes) {   // ancien format (avant le 01/12/2026) : pas d'heure par ligne
+      Object.entries(e.p || {}).forEach(([i, v]) => { if (v && v.q !== '' && v.q != null) L['p' + i] = { q: v.q }; });
+      (e.x || []).forEach((v, i) => { if (v && v.q !== '' && v.q != null) L['x' + i] = { q: v.q }; });
+    }
+  });
+  const lignes = Object.values(L).filter(v => !v.suppr && (v.q ?? '') !== '');
+  const s = { date, jour: new Date(iso(date) + 'T12:00:00').getDay(), lignes: lignes.length, appareils: {}, pauses: [], cloture: cloture ? minParis(cloture) : null,
+    clotureJour: cloture ? jourParis(cloture) : '' };
+  lignes.forEach(v => { if (v.par) s.appareils[v.par] = (s.appareils[v.par] || 0) + 1; });
+  const ts = lignes.map(v => v.t).filter(Boolean).sort();
+  if (ts.length < Math.max(3, lignes.length * 0.5)) {   // pas d'horodatage : fin estimée = dernière sauvegarde le soir du relevé
+    s.estime = true;
+    if (maj && jourParis(maj) === date && minParis(maj) >= 14 * 60) s.fin = minParis(maj);
+    return s;
+  }
+  // corrections tardives : 1 à 3 lignes saisies plus de 45 min après le reste
+  let n = ts.length;
+  for (let k = 1; k <= 3 && n - k > 0; k++) if ((new Date(ts[n - k]) - new Date(ts[n - k - 1])) / 60000 > 45) { s.tardives = k; s.tardivesA = minParis(ts[n - 1]); n -= k; break; }
+  const t = ts.slice(0, n);
+  const jour0 = jourParis(t[0]);
+  const m = x => minParis(x) + (jourParis(x) !== jour0 ? 1440 : 0);   // passage de minuit
+  s.debut = m(t[0]); s.fin = m(t[n - 1]);
+  let pause = 0;
+  for (let i = 1; i < n; i++) { const g = (new Date(t[i]) - new Date(t[i - 1])) / 60000; if (g > 20) { pause += g; s.pauses.push([m(t[i - 1]), m(t[i])]); } }
+  s.duree = s.fin - s.debut - pause;
+  s.rythme = s.duree > 5 ? Math.round(n / (s.duree / 60)) : null;
+  if (s.cloture != null && s.clotureJour !== jour0) s.cloture += 1440;
+  return s;
+}
+
+let CACHE = {}, STATS = [];
+async function tout(recalcul) {
+  $('#etat').textContent = 'Chargement…';
+  if (!recalcul) { try { const c = await charger(CACHE_DATE); CACHE = (c.sauvegarde && c.sauvegarde.etat && c.sauvegarde.etat.jours) || {}; } catch (e) { CACHE = {}; } }
+  else CACHE = {};
+  const auj = new Date(); auj.setHours(12, 0, 0, 0);
+  const dates = []; for (let d = new Date(auj); d >= DEBUT_SAISON; d.setDate(d.getDate() - 1)) dates.push(fr(d));
+  const afaire = dates.filter(d => !(d in CACHE));
+  let fait = 0, nouveaux = 0;
+  const file = afaire.slice();
+  async function ouvrier() {
+    while (file.length) {
+      const d = file.shift();
+      try {
+        const s = calculer(d, await charger(d));
+        const age = (auj - new Date(iso(d) + 'T12:00:00')) / 864e5;
+        // un relevé terminé (clôturé, ou de plus de 2 jours) est gardé en cache ; jour vide de plus de 2 jours aussi
+        if (age >= 2 || (s && s.cloture != null && age >= 1)) { CACHE[d] = s; nouveaux++; }
+        else CACHE['~' + d] = s;
+      } catch (e) { }
+      fait++; $('#etat').textContent = `Lecture des relevés… ${fait}/${afaire.length}`;
+    }
+  }
+  await Promise.all([1, 2, 3, 4].map(ouvrier));
+  if (nouveaux) {   // mise en cache sur SharePoint (emplacement réservé, ne touche à aucun relevé)
+    const jours = {}; Object.keys(CACHE).forEach(k => { if (k[0] !== '~') jours[k] = CACHE[k]; });
+    fetch(W + '/pilot-stock-sauver', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ date: CACHE_DATE, appareil: 'page statistiques', etat: { jours, maj: new Date().toISOString() } }) }).catch(() => {});
+  }
+  STATS = dates.map(d => CACHE[d] !== undefined ? CACHE[d] : CACHE['~' + d]).filter(Boolean);
+  $('#etat').textContent = `${STATS.length} relevés depuis le ${fr(DEBUT_SAISON)} · mis à jour ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
+  afficher();
+}
+
+function afficher() {
+  const f = $('#jours').value;
+  let L = STATS.filter(s => f === 'tous' || (f === 'we' ? (s.jour === 0 || s.jour === 6) : (s.jour >= 1 && s.jour <= 5)));
+  L = L.slice(0, +$('#periode').value);
+  const h = L.filter(s => s.debut != null);
+  const moy = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+  const med = a => { if (!a.length) return null; const b = a.slice().sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
+  const fins = L.filter(s => s.fin != null).map(s => s.fin);
+  const kp = [
+    ['Début moyen', hm(moy(h.map(s => s.debut))), h.length + ' relevés horodatés'],
+    ['Fin moyenne', hm(moy(fins)), 'la plus tardive : ' + hm(fins.length ? Math.max(...fins) : null)],
+    ['Durée moyenne', duree(moy(h.map(s => s.duree))), 'médiane ' + duree(med(h.map(s => s.duree)))],
+    ['Lignes par relevé', Math.round(moy(L.map(s => s.lignes)) || 0), 'moyenne'],
+    ['Rythme moyen', (Math.round(moy(h.map(s => s.rythme).filter(Boolean)) || 0)) + ' l/h', 'lignes comptées par heure'],
+  ];
+  $('#kpis').innerHTML = kp.map(([l, v, s]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v || '—'}</div><div class="s">${esc(s)}</div></div>`).join('');
+  // frise : de 15h à minuit (élargie si besoin)
+  let A = 15 * 60, B = 24 * 60;
+  L.forEach(s => { [s.debut, s.fin, s.cloture].forEach(x => { if (x != null) { A = Math.min(A, Math.floor(x / 60) * 60); B = Math.max(B, Math.ceil(x / 60) * 60); } }); });
+  const pc = x => ((x - A) / (B - A) * 100).toFixed(2) + '%';
+  const nbH = (B - A) / 60;
+  $('#axe').innerHTML = Array.from({ length: nbH + 1 }, (_, i) => `<span style="left:${(i / nbH * 100).toFixed(2)}%">${hm(A + i * 60).replace('h00', 'h')}</span>`).join('');
+  $('#frise').innerHTML = L.map(s => {
+    let b = '';
+    if (s.debut != null) {
+      b += `<div class="b" style="left:${pc(s.debut)};width:calc(${pc(s.fin)} - ${pc(s.debut)})" title="${hm(s.debut)} → ${hm(s.fin)}"></div>`;
+      b += s.pauses.map(([a, z]) => `<div class="p" style="left:${pc(a)};width:calc(${pc(z)} - ${pc(a)})" title="pause ${hm(a)} → ${hm(z)}"></div>`).join('');
+    } else if (s.fin != null) b += `<div class="b app" style="left:calc(${pc(s.fin)} - 6px);width:8px" title="fin estimée ${hm(s.fin)}"></div>`;
+    if (s.cloture != null) b += `<div class="c" style="left:${pc(s.cloture)}" title="clôture ${hm(s.cloture)}"></div>`;
+    return `<div class="fr-l"><div class="d">${JOURS[s.jour]} ${s.date.slice(0, 5)}</div><div class="x" style="background-size:calc(100%/${nbH}) 100%">${b}</div>
+      <div class="r">${s.duree != null ? duree(s.duree) : s.fin != null ? '≈ ' + hm(s.fin) : ''}</div></div>`;
+  }).join('') || '<div class="etat">Aucun relevé sur la période.</div>';
+  $('#tb').innerHTML = L.map(s => {
+    const rem = [];
+    if (s.estime) rem.push('<span class="tag w">sans heure par ligne</span>');
+    if (s.pauses.length) rem.push(`<span class="tag">${s.pauses.length} pause${s.pauses.length > 1 ? 's' : ''} : ${s.pauses.map(([a, z]) => hm(a) + '→' + hm(z)).join(', ')}</span>`);
+    if (s.tardives) rem.push(`<span class="tag w">${s.tardives} ligne(s) corrigée(s) à ${hm(s.tardivesA)}</span>`);
+    const app = Object.entries(s.appareils);
+    return `<tr><td><b>${JOURS[s.jour]} ${s.date}</b></td><td>${hm(s.debut)}</td><td>${s.estime && s.fin != null ? '<span class="app">≈ ' + hm(s.fin) + '</span>' : hm(s.fin)}</td>
+      <td>${hm(s.cloture)}</td><td class="n">${duree(s.duree)}</td><td class="n">${s.lignes}</td><td class="n">${s.rythme ?? ''}</td>
+      <td>${app.length ? app.map(([n, k]) => `<span class="tag">${esc(n)} ${k}</span>`).join('') : '<span class="app">—</span>'}</td><td>${rem.join('')}</td></tr>`;
+  }).join('');
+}
+$('#periode').onchange = afficher; $('#jours').onchange = afficher;
+$('#recalc').onclick = () => tout(true);
+tout(false);
+</script>
+</body>
+</html>
