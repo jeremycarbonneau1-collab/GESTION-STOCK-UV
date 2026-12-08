@@ -291,7 +291,7 @@ const dansListe = i => !LISTE || montrees.has(i) || creeApresListe(i) || LISTE.h
 const N8N = 'https://n8n.srv1745823.hstgr.cloud/webhook';
 let enAttente = false, tSave = null, modifsCh = [], tCh = null;
 const saveLocal = () => { try { localStorage.setItem(CLE, JSON.stringify(S)); } catch (e) {} };
-const save = () => { S.maj = new Date().toISOString(); horodater(); saveLocal(); enAttente = true; etatCloud('att', '⏳ sauvegarde…'); clearTimeout(tSave); tSave = setTimeout(sync, 4000); };
+const save = () => { S.maj = new Date().toISOString(); horodater(); viderPousserSiNouvelle(); saveLocal(); enAttente = true; etatCloud('att', '⏳ sauvegarde…'); clearTimeout(tSave); tSave = setTimeout(sync, 4000); };
 function etatCloud(cls, txt) { const c = document.getElementById('cloud'); if (c) { c.className = 'pill ' + cls; c.textContent = txt; } }
 function message(html, erreur) { const m = document.getElementById('msg'); m.innerHTML = html; m.classList.remove('cache'); m.style.borderColor = erreur ? 'var(--crit)' : ''; }
 async function appel(chemin, opts) {
@@ -759,6 +759,7 @@ $('#raz').onclick = async ev => {
   const memeJour = S.date === auj();
   if (enAttente) { clearTimeout(tSave); await sync(); }
   S.p = {}; S.x = []; S.cloture = null; S.date = auj(); $('#d-jour').value = S.date;   // chambres et consignes conservées
+  viderPousserSiNouvelle(true);   // nouvelle tournée : produits à pousser décochés
   if (memeJour) { S.reset = new Date().toISOString(); save(); render(); return; }   // remise à zéro voulue du relevé du jour : transmise aux autres appareils
   S.lignes = {}; S.reset = ''; S.tSync = ''; S.maj = ''; saveLocal(); render(); chargerServeur();
 };
@@ -913,6 +914,29 @@ async function chargerListe() {
 }
 /* ---------- produits à pousser (emplacement réservé du 02/01/2000, récap mail chaque matin) ---------- */
 let envoiPousser = null;
+/* 08/12/2026 : la liste « à pousser » appartient à une tournée (S.pousserDate). Elle est remise à zéro
+   dès la 1ère ligne comptée d'une tournée plus récente, ou par le bouton « Nouvelle tournée ». */
+const isoFr = d => String(d || '').split('/').reverse().join('-');
+const jourParisFr = t => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(t));
+function datePousser(et) {   // tournée à laquelle appartient la liste (anciennes listes : jour du dernier ajout)
+  if (et && et.date) return et.date;
+  const d = Object.values((et && et.items) || {}).map(v => v.depuis).filter(Boolean).sort().pop();
+  return d ? jourParisFr(d) : '';
+}
+const tourneePlusRecente = () => !S.pousserDate || isoFr(S.date) > isoFr(S.pousserDate);
+function viderPousserSiNouvelle(force) {
+  if (fige()) return;
+  const nb = Object.keys(S.pousser || {}).length;
+  if (!force) {
+    if (!nb || !tourneePlusRecente()) return;
+    const commence = Object.values(S.p || {}).some(e => compte(e)) || (S.x || []).some(e => e && compte(e));
+    if (!commence) return;
+  }
+  S.pousserDate = S.date;
+  if (!nb) return;
+  S.pousser = {}; S.pousserAttente = true; saveLocal(); majNbPousser(); envoyerPousser();
+  toast(`🔥 Nouvelle tournée : les ${nb} produit(s) « à pousser » de la tournée précédente sont décochés`);
+}
 function majNbPousser() { const n = Object.keys(S.pousser).length; const el = document.getElementById('nb-pousser'); if (el) el.textContent = n ? '(' + n + ')' : ''; }
 function basculerPousser(i) {
   const k = cleRef(REFS[i][0], REFS[i][1]);
@@ -922,17 +946,22 @@ function basculerPousser(i) {
   } else {
     const raison = (window.prompt('🔥 ' + REFS[i][0] + '\n' + REFS[i][1] + '\n\nPourquoi le pousser ? (facultatif : mûrit vite, fin de lot, gros stock…)', '') ?? null);
     if (raison === null) return;   // annulé
+    if (Object.keys(S.pousser).length && tourneePlusRecente()) viderPousserSiNouvelle(true);   // 1er produit de la nouvelle tournée
+    S.pousserDate = S.date;
     S.pousser[k] = { produit: REFS[i][0], detail: REFS[i][1], ch: LIB[chDe(i)] ?? chDe(i), depuis: new Date().toISOString(), raison: raison.trim(), par: S.appareil || '' };
     toast(`🔥 <b>${esc(REFS[i][0])}</b> ajouté aux produits à pousser`);
   }
   S.pousserAttente = true; saveLocal(); render(); envoyerPousser();
 }
+let versionPousser = 0;
 async function envoyerPousser() {
-  if (envoiPousser) return envoiPousser;
+  versionPousser++;
+  if (envoiPousser) { await envoiPousser; return envoyerPousser(); }   // un envoi est en cours : on renvoie ensuite l'état le plus récent
+  const v = versionPousser;
   envoiPousser = (async () => {
     try {
-      await appel('/pilot-stock-sauver', { method: 'POST', body: JSON.stringify({ date: '02/01/2000', appareil: S.appareil || 'tablette', etat: { items: S.pousser, maj: new Date().toISOString() } }) });
-      S.pousserAttente = false; saveLocal();
+      await appel('/pilot-stock-sauver', { method: 'POST', body: JSON.stringify({ date: '02/01/2000', appareil: S.appareil || 'tablette', etat: { items: S.pousser, date: S.pousserDate || S.date, maj: new Date().toISOString() } }) });
+      if (v === versionPousser) { S.pousserAttente = false; saveLocal(); }
     } catch (e) { toast('⚠ Hors ligne : « à pousser » gardé sur la tablette, renvoi automatique'); setTimeout(envoyerPousser, 30000); }
     finally { envoiPousser = null; }
   })();
@@ -943,7 +972,8 @@ async function chargerPousser() {
     if (S.pousserAttente) { await envoyerPousser(); return; }
     const r = await appel('/pilot-stock-charger?date=' + encodeURIComponent('02/01/2000'));
     const et = r.sauvegarde && r.sauvegarde.etat;
-    if (et && et.items && typeof et.items === 'object') { S.pousser = et.items; saveLocal(); }
+    if (et && et.items && typeof et.items === 'object') { S.pousser = et.items; S.pousserDate = datePousser(et); saveLocal(); }
+    viderPousserSiNouvelle();
   } catch (e) { /* hors ligne : on garde la liste locale */ }
 }
 async function chargerRepartition() {
