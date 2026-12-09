@@ -845,14 +845,18 @@ async function lireListe(buf) {
   const val = (r, col) => { const row = rows.get(r); const c = row ? enfants(row, 'c').find(c => c.getAttribute('r') === col + r) : null; return c ? cl.valeur(c) : null; };
   let entete = 2;
   for (let r = 1; r <= 5; r++) if (norm(val(r, 'B')) === 'LIBELLE') { entete = r; break; }
-  const liste = [], vus = new Set();
+  const liste = [], vus = new Set(); let ignorees = 0;
   for (const r of [...rows.keys()].sort((a, b) => a - b)) {
     if (r <= entete) continue;
     const a = val(r, 'A'), b = val(r, 'B');
     if (typeof a !== 'string' || !a.trim() || /^=/.test(a)) continue;
+    // 09/12/2026 : les lignes ajoutées en bas par le report (créations tablette, E = « NOUVELLE RÉFÉRENCE ») ne font pas partie
+    // de la liste : la tablette ne doit connaître que les références du TABLEAU DES VENTES
+    if (/^NOUVELLE R[ÉE]F[ÉE]RENCE/i.test(String(val(r, 'E') ?? '').trim())) { ignorees++; continue; }
     const k = norm(a) + '|' + norm(b); if (vus.has(k)) continue; vus.add(k);
     liste.push([a.trim(), String(b ?? '').trim()]);
   }
+  liste.ignorees = ignorees;
   return liste;
 }
 async function poigneeStock(mode) {
@@ -879,7 +883,7 @@ $('#liste').onclick = async () => {
     const rep = await fetch(URL_SAUVER, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ date: '01/01/2000', appareil: 'page de report', etat: { liste, maj: new Date().toISOString(), fichier: h.name } }) });
     if (!rep.ok) throw new Error('Envoi refusé par le serveur (code ' + rep.status + ').');
-    msg('okbox', '✅ Liste envoyée : <b>' + liste.length + ' références</b> de la feuille STOCK. Elle s\'affichera à la prochaine ouverture de l\'outil tablette (recharger la page si elle est déjà ouverte).');
+    msg('okbox', '✅ Liste envoyée : <b>' + liste.length + ' références</b> de la feuille STOCK' + (liste.ignorees ? ' (' + liste.ignorees + ' ligne(s) « NOUVELLE RÉFÉRENCE » du bas de la feuille ignorée(s) : à créer dans le TABLEAU DES VENTES)' : '') + '. Elle s\'affichera à la prochaine ouverture de l\'outil tablette (recharger la page si elle est déjà ouverte).');
   } catch (e) {
     if (e && e.name === 'AbortError') res.innerHTML = '';
     else msg('errbox', '⚠ ' + (e && e.message ? e.message : e));

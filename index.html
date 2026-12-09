@@ -196,7 +196,7 @@ tr.ref.fait-sansdate{box-shadow:inset 4px 0 0 var(--crit)}
   <b>Date d'entrée obligatoire</b> dès qu'il y a des colis (plusieurs dates possibles : touchez-les toutes).
   Bouton <b>🔥</b> : produit <b>à pousser</b> par le commerce (récap par mail chaque matin, jusqu'à ce qu'on le décoche).
   La saisie est <b>sauvegardée sur la tablette</b> au fur et à mesure.
-  Généré depuis <b>TABLEAU_DES_VENTES_MAJ_3.xlsm</b> le 08/12/2026.</div>
+  Généré depuis <b>TABLEAU_DES_VENTES_MAJ_3.xlsm</b> le 09/12/2026.</div>
 
 <div class="jump no-print" id="jump"></div>
 <div class="entete-impr" id="entete-impr"></div>
@@ -285,7 +285,11 @@ let LISTE = S.liste && S.liste.cles ? new Set(S.liste.cles) : null;
 /* une référence créée sur la tablette n'est affichée que tant que la liste STOCK n'a pas été renvoyée après sa création
    (ensuite elle doit y figurer sous son vrai libellé) ; les créations anciennes sans date sont masquées.
    Elle reste visible si elle est comptée, ou si on vient de la choisir. */
-const creeApresListe = i => { const n = vraieNv(REFS[i][5]); return !!n && (!S.liste || (!!n.cree && n.cree > (S.liste.maj || ''))); };
+/* 09/12/2026 : une création n'est affichée que pendant la tournée où elle a été faite (jamais celle de la veille),
+   et seulement tant qu'aucune nouvelle liste STOCK n'a été envoyée depuis. La tablette repart toujours de la dernière liste. */
+const jourCreation = t => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(t)).split('/').reverse().join('-');
+const creeApresListe = i => { const n = vraieNv(REFS[i][5]); if (!n || !n.cree) return false;
+  return (!S.liste || n.cree > (S.liste.maj || '')) && jourCreation(n.cree) >= String(S.date || '').split('/').reverse().join('-'); };
 let montrees = new Set();   // références choisies via l'alerte « existe déjà » (affichées même hors liste)
 const dansListe = i => !LISTE || montrees.has(i) || creeApresListe(i) || LISTE.has(cleRef(REFS[i][0], REFS[i][1])) || compte(prim(i)) || S.x.some(e => e && e.i === i && compte(e));
 const N8N = 'https://n8n.srv1745823.hstgr.cloud/webhook';
