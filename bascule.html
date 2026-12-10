@@ -124,6 +124,10 @@ const colLettre = ref => ref.replace(/[0-9$]/g, '');
 const colNum = l => [...l].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
 const lettre = n => { let s = ''; while (n) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; };
 const norm = s => String(s ?? '').trim().replace(/\s+/g, ' ').toUpperCase();
+/* Marque colonne F « AJOUT TABLETTE jj/mm/aaaa · PRODUIT | DETAIL » : valable seulement si la ligne porte toujours
+   cette référence (si le collage du TABLEAU DES VENTES a recouvert la ligne par une autre référence, la marque est caduque). */
+const marqueAjout = (f, a, b) => { const m = /^AJOUT TABLETTE[^·]*·\s*([\s\S]*)$/i.exec(String(f ?? '').trim());
+  return !!m && norm(m[1]) === norm(String(a ?? '') + ' | ' + String(b ?? '')); };
 function num(s) {
   s = String(s ?? '').trim().replace(',', '.').replace(/ /g, '');
   if (s === '') return null;
@@ -562,13 +566,19 @@ async function remplirStock(csvTxt, buf, nomFichier, nomCsv, opt) {
   const val = (r, col) => { const c = celDom(r, col); return c ? cl.valeur(c) : null; };
   let entete = 2;
   for (let r = 1; r <= 5; r++) if (norm(val(r, 'B')) === 'LIBELLE') { entete = r; break; }
-  const index = new Map(), doublons = []; let derniere = entete;
+  /* 10/12/2026 : une ligne ajoutée en bas par le report porte « AJOUT TABLETTE » en colonne F (jamais vidée).
+     Elle n'est pas une référence du TABLEAU DES VENTES : ignorée par l'envoi de liste, et si la même référence existe
+     dans le bloc copié du TABLEAU DES VENTES, c'est cette dernière qui reçoit la quantité. */
+  const marquee = r => marqueAjout(val(r, 'F'), val(r, 'A'), val(r, 'B'));
+  const index = new Map(), doublons = [], toutes = []; let derniere = entete;
   for (const r of [...rowsDom.keys()].sort((a, b) => a - b)) {
     if (r <= entete) continue;
     const a = val(r, 'A'); if (a === null || a === '' || typeof a !== 'string') continue;
-    derniere = r;
+    derniere = r; toutes.push(r);
     const k = norm(a) + '|' + norm(val(r, 'B'));
-    if (index.has(k)) doublons.push([r, a, val(r, 'B')]); else index.set(k, r);
+    if (!index.has(k)) index.set(k, r);
+    else if (marquee(index.get(k)) && !marquee(r)) index.set(k, r);   // la vraie ligne prime sur l'ajout tablette
+    else if (!marquee(r)) doublons.push([r, a, val(r, 'B')]);
   }
   const styleDe = (r, col) => { const c = celDom(r, col); return c ? c.getAttribute('s') : null; };
   let styleDate = null;
@@ -612,9 +622,10 @@ async function remplirStock(csvTxt, buf, nomFichier, nomCsv, opt) {
   }
 
   let videes = 0;
-  if (opt.vider) for (const r of index.values()) ['C', 'D', 'E'].forEach(col => {
+  if (opt.vider) for (const r of toutes) ['C', 'D', 'E'].forEach(col => {
     const v = val(r, col); if (v !== null && v !== '') { videes++; poser(r, col, ''); }
   });
+  for (const r of toutes) if (/^AJOUT TABLETTE/i.test(String(val(r, 'F') ?? '').trim()) && !marquee(r)) poser(r, 'F', '');   // marque caduque
   const somme = o => Object.values(o).reduce((a, b) => a + b, 0);
   const reportees = [], ajoutees = [], sansDate = [];
   for (const [cle, r] of agr) {
@@ -627,8 +638,9 @@ async function remplirStock(csvTxt, buf, nomFichier, nomCsv, opt) {
       ligne = derniere + 1 + ajoutees.length; nouvelle = true;
       const sA = styleDe(derniere, 'A'), sB = styleDe(derniere, 'B');
       poser(ligne, 'A', r.produit, sA); poser(ligne, 'B', r.detail, sB);
-      comm = 'NOUVELLE RÉFÉRENCE (à créer dans le TABLEAU DES VENTES)' + (comm ? ' · ' + comm : '');
-    }
+      poser(ligne, 'F', 'AJOUT TABLETTE ' + dateReleve + ' · ' + r.produit + ' | ' + r.detail, styleDe(derniere, 'E'));
+    } else if (marquee(ligne)) nouvelle = true;   // ajout d'un jour précédent, toujours absent du TABLEAU DES VENTES
+    if (nouvelle) comm = 'NOUVELLE RÉFÉRENCE (à créer dans le TABLEAU DES VENTES)' + (comm ? ' · ' + comm : '');
     poser(ligne, 'C', total, styleDe(derniere, 'C'));
     poser(ligne, 'D', dates.length ? dates[0] : '', styleDate);
     poser(ligne, 'E', comm, styleDe(derniere, 'E'));
@@ -687,7 +699,7 @@ async function remplirStock(csvTxt, buf, nomFichier, nomCsv, opt) {
   rap.push('');
   rap.push('Lignes remplies (C quantité, D date, E commentaire) : ' + reportees.length + ' — ' + fmt(reportees.reduce((a, x) => a + x[2], 0)) + ' colis');
   if (ajoutees.length) {
-    rap.push(''); rap.push('NOUVELLES RÉFÉRENCES ajoutées en dernière position (E = « NOUVELLE RÉFÉRENCE ») — à saisir à la main dans le TABLEAU DES VENTES :');
+    rap.push(''); rap.push('NOUVELLES RÉFÉRENCES en dernière position (E = « NOUVELLE RÉFÉRENCE », F = « AJOUT TABLETTE » : jamais renvoyées dans la liste de la tablette) — à saisir à la main dans le TABLEAU DES VENTES :');
     ajoutees.forEach(([l, r, t]) => rap.push('  ligne ' + l + ' : ' + r.produit + ' | ' + r.detail + '  = ' + fmt(t)
       + (r.champs ? '   [famille ' + (r.champs.D || '-') + ', emballage ' + (r.champs.I || '-') + ', calibre ' + (r.champs.G || '-') + ', palette ' + (r.champs.M || '-') + ']' : '')));
   }
@@ -852,7 +864,7 @@ async function lireListe(buf) {
     if (typeof a !== 'string' || !a.trim() || /^=/.test(a)) continue;
     // 09/12/2026 : les lignes ajoutées en bas par le report (créations tablette, E = « NOUVELLE RÉFÉRENCE ») ne font pas partie
     // de la liste : la tablette ne doit connaître que les références du TABLEAU DES VENTES
-    if (/^NOUVELLE R[ÉE]F[ÉE]RENCE/i.test(String(val(r, 'E') ?? '').trim())) { ignorees++; continue; }
+    if (/^NOUVELLE R[ÉE]F[ÉE]RENCE/i.test(String(val(r, 'E') ?? '').trim()) || marqueAjout(val(r, 'F'), val(r, 'A'), val(r, 'B'))) { ignorees++; continue; }
     const k = norm(a) + '|' + norm(b); if (vus.has(k)) continue; vus.add(k);
     liste.push([a.trim(), String(b ?? '').trim()]);
   }
